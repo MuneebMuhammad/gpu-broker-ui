@@ -102,6 +102,8 @@ export async function saveDraft(input: SaveInput): Promise<ActionResult> {
         request_id: input.id,
         user_id: user.id,
         request_state: 1,
+        researcher_reaction: null,
+        admin_reaction: null,
       })
       .select()
       .single();
@@ -114,9 +116,13 @@ export async function saveDraft(input: SaveInput): Promise<ActionResult> {
         }
       : { ok: true, row: data };
   }
+  // A rating of the old agent response must not become feedback on the next one.
+  const feedbackReset = !sameSnapshot(current.agent_result, result)
+    ? { researcher_reaction: null, admin_reaction: null }
+    : {};
   let query = supabase
     .from("requests")
-    .update(payload)
+    .update({ ...payload, ...feedbackReset })
     .eq("request_id", input.id)
     .eq("user_id", user.id)
     .eq("request_state", 1);

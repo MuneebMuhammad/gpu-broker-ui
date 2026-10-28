@@ -1,7 +1,7 @@
 // Opt-in HTTP tests: run against a local production server after npm run build.
 // Only disposable Auth accounts and their own request rows are created/deleted.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -98,11 +98,15 @@ async function action(name, args, who) {
   );
   assert.ok(entry, `Missing server action: ${name}`);
   const path =
-    name === "decideRequest"
-      ? `/admin/requests/${args[0]}`
-      : name === "confirmRequest"
-        ? `/requests/${args[0]}/review`
-        : "/requests/new";
+    name === "reactToRequest"
+      ? args[1] === "admin"
+        ? `/admin/requests/${args[0]}`
+        : `/requests/${args[0]}`
+      : name === "decideRequest"
+        ? `/admin/requests/${args[0]}`
+        : name === "confirmRequest"
+          ? `/requests/${args[0]}/review`
+          : "/requests/new";
   const response = await fetch(base + path, {
     method: "POST",
     headers: {
@@ -195,6 +199,8 @@ async function seed(owner, state = 2, updated = "2026-10-01T00:00:00.000Z") {
         request_id: id,
         user_id: owner.user.id,
         request_state: state,
+        researcher_reaction: null,
+        admin_reaction: null,
         updated_at: updated,
         agent_result: result,
         chat_history: [
@@ -579,6 +585,359 @@ try {
   );
   assert.equal((await row(reviewed.request_id)).request_state, 6);
   pass("Researcher ownership and submitted locking remain enforced");
+  // Feedback uses the stored response version while leaving workflow timestamps unchanged.
+  const feedbackVersion = (await row(submitted.request_id)).updated_at;
+  const beforeFeedback = await row(submitted.request_id);
+  assert.deepEqual(
+    await action(
+      "reactToRequest",
+      [submitted.request_id, "researcher", true, feedbackVersion],
+      researcher,
+    ),
+    { ok: true, value: true },
+  );
+  assert.deepEqual(
+    await action(
+      "reactToRequest",
+      [submitted.request_id, "admin", false, feedbackVersion],
+      admin,
+    ),
+    { ok: true, value: false },
+  );
+  const independentlyRated = await row(submitted.request_id);
+  assert.equal(independentlyRated.researcher_reaction, true);
+  assert.equal(independentlyRated.admin_reaction, false);
+  assert.equal(independentlyRated.updated_at, beforeFeedback.updated_at);
+  assert.equal(independentlyRated.request_state, beforeFeedback.request_state);
+  assert.deepEqual(
+    independentlyRated.agent_result,
+    beforeFeedback.agent_result,
+  );
+  assert.deepEqual(
+    independentlyRated.chat_history,
+    beforeFeedback.chat_history,
+  );
+  pass(
+    "Researcher/admin ratings are independent and preserve workload, workflow, and timestamps",
+  );
+  const ratedAdminView = await page(
+    `/admin/requests/${submitted.request_id}`,
+    admin,
+  );
+  assert.ok(ratedAdminView.text.includes("Researcher feedback:"));
+  assert.ok(ratedAdminView.text.includes("Helpful"));
+  assert.ok(ratedAdminView.text.includes('aria-pressed="true"'));
+  const ratedResearcherView = await page(
+    `/requests/${submitted.request_id}`,
+    researcher,
+  );
+  assert.ok(ratedResearcherView.text.includes('aria-pressed="true"'));
+  for (const [path, actor] of [
+    ["/", researcher],
+    ["/admin?status=all", admin],
+  ]) {
+    const list = await page(path, actor);
+    assert.ok(
+      list.text.includes(`Thumbs up for request ${submitted.request_id}`),
+    );
+    assert.ok(
+      list.text.includes(`Thumbs down for request ${submitted.request_id}`),
+    );
+  }
+  pass("Saved feedback and controls appear on both lists and request details");
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [submitted.request_id, "researcher", false, feedbackVersion],
+        researcher,
+      )
+    ).ok,
+    true,
+  );
+  assert.equal((await row(submitted.request_id)).researcher_reaction, false);
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [submitted.request_id, "researcher", null, feedbackVersion],
+        researcher,
+      )
+    ).ok,
+    true,
+  );
+  assert.equal((await row(submitted.request_id)).researcher_reaction, null);
+  assert.equal((await row(submitted.request_id)).admin_reaction, false);
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [submitted.request_id, "admin", null, feedbackVersion],
+        admin,
+      )
+    ).ok,
+    true,
+  );
+  assert.equal((await row(submitted.request_id)).admin_reaction, null);
+  pass("Ratings can be changed and cleared without overwriting the other role");
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [
+          privateRow.request_id,
+          "researcher",
+          true,
+          (await row(privateRow.request_id)).updated_at,
+        ],
+        researcher,
+      )
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [submitted.request_id, "admin", true, feedbackVersion],
+        researcher,
+      )
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [submitted.request_id, "admin", true, feedbackVersion],
+        other,
+      )
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [draft.request_id, "admin", true, draft.updated_at],
+        admin,
+      )
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await action("reactToRequest", [
+        submitted.request_id,
+        "researcher",
+        true,
+        feedbackVersion,
+      ])
+    ).ok,
+    false,
+  );
+  pass(
+    "Feedback rejects anonymous users, cross-owner writes, forged roles, and admin access to drafts",
+  );
+  for (const args of [
+    [submitted.request_id, "owner", true, feedbackVersion],
+    [submitted.request_id, "researcher", "true", feedbackVersion],
+    [
+      submitted.request_id,
+      "researcher",
+      { admin_reaction: true },
+      feedbackVersion,
+    ],
+    ["invalid", "researcher", true, null],
+    [submitted.request_id, "admin", true, "bad-date"],
+  ])
+    assert.equal((await action("reactToRequest", args, admin)).ok, false);
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [submitted.request_id, "researcher", true, "2000-01-01T00:00:00Z"],
+        researcher,
+      )
+    ).ok,
+    false,
+  );
+  pass("Malformed feedback and stale response versions are rejected");
+  // Rating is available in read-only states too; it does not reverse an admin decision.
+  for (const target of [reviewed, provisioning]) {
+    const current = await row(target.request_id);
+    assert.equal(
+      (
+        await action(
+          "reactToRequest",
+          [target.request_id, "researcher", false, current.updated_at],
+          researcher,
+        )
+      ).ok,
+      true,
+    );
+    assert.equal(
+      (
+        await action(
+          "reactToRequest",
+          [target.request_id, "admin", true, current.updated_at],
+          admin,
+        )
+      ).ok,
+      true,
+    );
+    assert.equal(
+      (await row(target.request_id)).request_state,
+      current.request_state,
+    );
+  }
+  const legacy = await seed(researcher, 1, null);
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [legacy.request_id, "researcher", false, null],
+        researcher,
+      )
+    ).ok,
+    true,
+  );
+  assert.equal((await row(legacy.request_id)).researcher_reaction, false);
+  pass(
+    "Rejected, provisioning, and legacy-null-version requests support feedback independently of decisions",
+  );
+  const draftFeedback = await seed(researcher, 1);
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [
+          draftFeedback.request_id,
+          "researcher",
+          true,
+          draftFeedback.updated_at,
+        ],
+        researcher,
+      )
+    ).ok,
+    true,
+  );
+  function receipt(result) {
+    return createHmac(
+      "sha256",
+      process.env.GPU_BROKER_SIGNING_SECRET ||
+        process.env.SUPABASE_SERVICE_ROLE_KEY,
+    )
+      .update(
+        JSON.stringify({
+          scope: "gpu-researcher-result",
+          userId: researcher.user.id,
+          result,
+        }),
+      )
+      .digest("base64url");
+  }
+  const exactRetry = await action(
+    "saveDraft",
+    [
+      {
+        id: draftFeedback.request_id,
+        expectedUpdatedAt: draftFeedback.updated_at,
+        history: draftFeedback.chat_history,
+        result,
+        receipt: receipt(result),
+      },
+    ],
+    researcher,
+  );
+  assert.equal(exactRetry.ok, true);
+  assert.equal(exactRetry.row.researcher_reaction, true);
+  const nextResult = {
+    ...result,
+    message: "QA updated response: use the new configuration.",
+  };
+  const nextHistory = [
+    ...draftFeedback.chat_history,
+    {
+      id: randomUUID(),
+      role: "user",
+      content: "Update this recommendation.",
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: randomUUID(),
+      role: "assistant",
+      content: nextResult.message,
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  const replacement = await action(
+    "saveDraft",
+    [
+      {
+        id: draftFeedback.request_id,
+        expectedUpdatedAt: draftFeedback.updated_at,
+        history: nextHistory,
+        result: nextResult,
+        receipt: receipt(nextResult),
+      },
+    ],
+    researcher,
+  );
+  assert.equal(replacement.ok, true);
+  assert.equal(replacement.row.researcher_reaction, null);
+  assert.equal(replacement.row.admin_reaction, null);
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [
+          draftFeedback.request_id,
+          "researcher",
+          false,
+          draftFeedback.updated_at,
+        ],
+        researcher,
+      )
+    ).ok,
+    false,
+  );
+  pass(
+    "Identical saves retain feedback; a new response atomically clears ratings and rejects stale votes",
+  );
+  const newVersion = replacement.row.updated_at;
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [draftFeedback.request_id, "researcher", true, newVersion],
+        researcher,
+      )
+    ).ok,
+    true,
+  );
+  const submission = await action(
+    "confirmRequest",
+    [draftFeedback.request_id, newVersion],
+    researcher,
+  );
+  assert.equal(submission.ok, true);
+  assert.equal(submission.row.researcher_reaction, true);
+  assert.equal(
+    (
+      await action(
+        "decideRequest",
+        [draftFeedback.request_id, submission.row.updated_at, "approve"],
+        admin,
+      )
+    ).ok,
+    true,
+  );
+  assert.equal((await row(draftFeedback.request_id)).researcher_reaction, true);
+  pass(
+    "Feedback does not block submission/review and survives workflow transitions",
+  );
+
   // Keep fixture dates ahead of real records so pagination assertions do not depend on other users' requests.
   const paginated = Array.from({ length: 21 }, () => ({
     request_id: randomUUID(),
@@ -617,8 +976,25 @@ try {
     (await page("/auth/continue", admin)).response.headers.get("location"),
     "/",
   );
-  pass("Revoked admin rights take effect without signing out");
-  console.log(`PASS: ${checks} authenticated admin HTTP checks.`);
+  assert.equal(
+    (
+      await action(
+        "reactToRequest",
+        [
+          submitted.request_id,
+          "admin",
+          true,
+          (await row(submitted.request_id)).updated_at,
+        ],
+        admin,
+      )
+    ).ok,
+    false,
+  );
+  pass(
+    "Revoked admin rights take effect for both review and feedback without signing out",
+  );
+  console.log(`PASS: ${checks} authenticated admin/feedback HTTP checks.`);
 } finally {
   const errors = [];
   if (ids.length) {

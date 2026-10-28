@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   Sparkles,
 } from "lucide-react";
+import { RequestFeedback } from "./request-feedback";
 import { saveDraft } from "@/app/actions";
 import {
   parseAgentResult,
@@ -45,6 +46,7 @@ export function ChatWorkspace({
   const [activeMessage, setActiveMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(Boolean(initial));
+  const [savedRow, setSavedRow] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -83,6 +85,7 @@ export function ChatWorkspace({
         return;
       }
       setVersion(saved.row.updated_at);
+      setSavedRow(saved.row);
       setSaved(true);
       pendingSave.current = null;
       // Keep this mounted conversation while giving refresh/bookmark a resumable URL.
@@ -401,6 +404,13 @@ export function ChatWorkspace({
           </form>
         </section>
         <div className="chat-sidebar">
+          {saved && savedRow && !error && !failedMessage && (
+            <RequestFeedback
+              row={savedRow}
+              role="researcher"
+              disabled={busy || saving}
+            />
+          )}
           <WorkloadSummary
             result={result}
             stale={busy || Boolean(failedMessage)}

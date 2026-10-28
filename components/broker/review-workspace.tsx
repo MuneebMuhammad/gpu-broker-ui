@@ -23,6 +23,7 @@ import {
   shortId,
   type RequestRow,
 } from "@/lib/broker";
+import { RequestFeedback } from "./request-feedback";
 import { Recommendation, Stepper, WorkloadSummary } from "./summary";
 
 export function ReviewWorkspace({ row }: { row: RequestRow }) {
@@ -73,6 +74,7 @@ export function ReviewWorkspace({ row }: { row: RequestRow }) {
         <WorkloadSummary result={result} />
         <div className="review-main">
           <Recommendation result={result} />
+          <RequestFeedback row={row} role="researcher" disabled={busy} />
           <div className="review-notice">
             <ShieldCheck size={20} />
             <div>
@@ -267,6 +269,7 @@ export function SubmittedRequest({ row }: { row: RequestRow }) {
           </Link>
         </section>
         <div className="submitted-details">
+          <RequestFeedback row={row} role="researcher" />
           {result && (
             <>
               <Recommendation result={result} compact />

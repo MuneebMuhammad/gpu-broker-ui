@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RequestFeedback } from "./request-feedback";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -156,6 +157,7 @@ export function RequestHome({
                     <th>CONFIGURATION</th>
                     <th>STATUS</th>
                     <th>LAST UPDATED</th>
+                    <th>FEEDBACK</th>
                     <th>
                       <span className="sr-only">Open request</span>
                     </th>
@@ -209,6 +211,13 @@ export function RequestHome({
                         </td>
                         <td className="table-date">
                           {formatDate(row.updated_at || row.created_at)}
+                        </td>
+                        <td>
+                          <RequestFeedback
+                            row={row}
+                            role="researcher"
+                            compact
+                          />
                         </td>
                         <td>
                           <Link

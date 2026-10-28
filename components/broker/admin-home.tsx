@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RequestFeedback } from "./request-feedback";
 import {
   ArrowLeft,
   ArrowRight,
@@ -115,6 +116,7 @@ export function AdminHome({
                     <th>CONFIGURATION</th>
                     <th>STATUS</th>
                     <th>DATES</th>
+                    <th>ADMIN FEEDBACK</th>
                     <th>
                       <span className="sr-only">Review request</span>
                     </th>
@@ -181,6 +183,9 @@ export function AdminHome({
                           <small className="table-subtext">
                             Created {formatDate(row.created_at)}
                           </small>
+                        </td>
+                        <td>
+                          <RequestFeedback row={row} role="admin" compact />
                         </td>
                         <td>
                           <Link

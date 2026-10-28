@@ -31,29 +31,38 @@ export type Database = {
       };
       requests: {
         Row: {
+          admin_reaction: boolean | null;
           agent_result: Json | null;
           chat_history: Json | null;
           created_at: string;
+          reject_reason: string | null;
           request_id: string;
           request_state: number | null;
+          researcher_reaction: boolean | null;
           updated_at: string | null;
           user_id: string | null;
         };
         Insert: {
+          admin_reaction?: boolean | null;
           agent_result?: Json | null;
           chat_history?: Json | null;
           created_at?: string;
+          reject_reason?: string | null;
           request_id?: string;
           request_state?: number | null;
+          researcher_reaction?: boolean | null;
           updated_at?: string | null;
           user_id?: string | null;
         };
         Update: {
+          admin_reaction?: boolean | null;
           agent_result?: Json | null;
           chat_history?: Json | null;
           created_at?: string;
+          reject_reason?: string | null;
           request_id?: string;
           request_state?: number | null;
+          researcher_reaction?: boolean | null;
           updated_at?: string | null;
           user_id?: string | null;
         };

@@ -142,3 +142,24 @@ those fixtures in a `finally` block. It checks authorization, manually assigned
 roles, database self-promotion protection, review decisions, conflicting writes,
 request details, pagination, researcher ownership, and role revocation.
 `GPU_UI_TEST_URL` can override the local test-server URL.
+
+## Recommendation feedback
+
+Each saved request has thumbs-up/down controls in the researcher and admin lists
+and detail views, including the saved draft and review screens. The existing
+nullable boolean columns store `true` = helpful, `false` = not helpful, and
+`null` = not rated. Clicking the selected thumb clears that rating.
+
+Researchers can change only `researcher_reaction` on their own requests. Admins
+can change only `admin_reaction` on submitted requests after a fresh admin-role
+check. The admin detail view also shows the researcher's rating. There is one
+researcher rating and one shared admin rating per request, not a rating per admin.
+These values can be queried later for model-performance analysis; they do not
+approve/reject requests or invoke the model.
+
+Feedback updates do not change the request's `updated_at` or workload, so they do
+not invalidate pending submissions or admin reviews. Stale response versions
+cannot be rated. Saving a different agent response clears both ratings atomically;
+identical save retries, submission, and review decisions preserve existing ratings.
+No table changes are required. This stores current feedback only, not a history
+of ratings or recommendations.

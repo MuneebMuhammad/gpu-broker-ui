@@ -9,6 +9,7 @@ import {
   type RequestRow,
 } from "@/lib/broker";
 import { WorkloadSummary, Recommendation } from "./summary";
+import { RequestFeedback } from "./request-feedback";
 import { AdminDecision } from "./admin-decision";
 
 export function AdminRequest({
@@ -85,6 +86,15 @@ export function AdminRequest({
           </div>
         </section>
         <div className="admin-request-details">
+          <RequestFeedback row={row} role="admin" />
+          <p className="researcher-feedback-summary">
+            Researcher feedback:{" "}
+            {row.researcher_reaction === true
+              ? "Helpful"
+              : row.researcher_reaction === false
+                ? "Not helpful"
+                : "Not rated"}
+          </p>
           {result ? (
             <>
               <Recommendation result={result} neutral />
