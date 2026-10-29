@@ -2431,3 +2431,73 @@
   font-size: 12px;
   margin: 0;
 }
+
+.rejection-form {
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid #e2c5c5;
+  border-radius: 10px;
+  background: #fffafa;
+}
+.rejection-form label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: #6e2f2f;
+}
+.rejection-form label span {
+  font-weight: 400;
+}
+.rejection-form textarea {
+  display: block;
+  margin-top: 12px;
+  padding: 12px;
+  width: 100%;
+  min-height: 110px;
+  resize: vertical;
+  border: 1px solid #cbbbbb;
+  border-radius: 7px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.rejection-form textarea:focus-visible {
+  outline: 2px solid #913535;
+  outline-offset: 2px;
+}
+.rejection-count {
+  display: block;
+  margin-top: 6px;
+  text-align: right;
+  color: #59645e;
+  font-size: 11px;
+}
+.rejection-form .rejection-input-error {
+  color: #913535;
+}
+.rejection-reason {
+  margin: 0 0 24px;
+  padding: 20px;
+  background: #fff5f5;
+  border: 1px solid #e2c5c5;
+  border-radius: 10px;
+  text-align: left;
+}
+.rejection-reason h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #913535;
+}
+.rejection-reason p {
+  margin: 10px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #663b3b;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.submission-card .rejection-reason {
+  margin-top: 22px;
+}

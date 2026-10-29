@@ -23,6 +23,7 @@ import {
   shortId,
   type RequestRow,
 } from "@/lib/broker";
+import { RejectionReason } from "./rejection-reason";
 import { RequestFeedback } from "./request-feedback";
 import { Recommendation, Stepper, WorkloadSummary } from "./summary";
 
@@ -203,6 +204,7 @@ export function SubmittedRequest({ row }: { row: RequestRow }) {
           <div className="submission-date">
             Created {formatDate(row.created_at)}
           </div>
+          {rejected && <RejectionReason reason={row.reject_reason} />}
           <ol className="status-timeline">
             {[
               {

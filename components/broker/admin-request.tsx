@@ -10,6 +10,7 @@ import {
 } from "@/lib/broker";
 import { WorkloadSummary, Recommendation } from "./summary";
 import { RequestFeedback } from "./request-feedback";
+import { RejectionReason } from "./rejection-reason";
 import { AdminDecision } from "./admin-decision";
 
 export function AdminRequest({
@@ -53,6 +54,9 @@ export function AdminRequest({
           <dd>{formatDate(row.updated_at || row.created_at)}</dd>
         </div>
       </dl>
+      {row.request_state === 6 && (
+        <RejectionReason reason={row.reject_reason} />
+      )}
       <div className="admin-review-grid">
         <section className="admin-conversation">
           <div className="panel-heading">

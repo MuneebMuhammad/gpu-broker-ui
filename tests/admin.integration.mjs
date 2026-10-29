@@ -403,14 +403,30 @@ try {
     false,
   );
   assert.equal(
-    (await action("decideRequest", [randomUUID(), null, "reject"], admin)).ok,
+    (
+      await action(
+        "decideRequest",
+        [
+          randomUUID(),
+          null,
+          "reject",
+          "Capacity is unavailable for this workload.",
+        ],
+        admin,
+      )
+    ).ok,
     false,
   );
   assert.equal(
     (
       await action(
         "decideRequest",
-        [provisioning.request_id, provisioning.updated_at, "reject"],
+        [
+          provisioning.request_id,
+          provisioning.updated_at,
+          "reject",
+          "Capacity is unavailable for this workload.",
+        ],
         admin,
       )
     ).ok,
@@ -465,7 +481,12 @@ try {
     (
       await action(
         "decideRequest",
-        [submitted.request_id, afterApproved.updated_at, "reject"],
+        [
+          submitted.request_id,
+          afterApproved.updated_at,
+          "reject",
+          "Capacity is unavailable for this workload.",
+        ],
         admin,
       )
     ).conflict,
@@ -474,17 +495,89 @@ try {
   pass(
     "Approval preserves workload/history, retries idempotently, and cannot be reversed",
   );
+  for (const badReason of [
+    undefined,
+    null,
+    "",
+    "   ",
+    123,
+    {},
+    "x".repeat(2001),
+  ]) {
+    const invalidRejection = await action(
+      "decideRequest",
+      [reviewed.request_id, reviewed.updated_at, "reject", badReason],
+      admin,
+    );
+    assert.equal(invalidRejection.ok, false);
+    assert.equal((await row(reviewed.request_id)).request_state, 3);
+    assert.equal((await row(reviewed.request_id)).reject_reason, null);
+  }
+  pass(
+    "Rejection requires nonempty bounded text and invalid reasons leave status unchanged",
+  );
+  const unauthorizedReason = await action(
+    "decideRequest",
+    [reviewed.request_id, reviewed.updated_at, "reject", "Forged reason"],
+    researcher,
+  );
+  assert.equal(unauthorizedReason.ok, false);
+  const staleReason = await action(
+    "decideRequest",
+    [reviewed.request_id, "2000-01-01T00:00:00Z", "reject", "Stale reason"],
+    admin,
+  );
+  assert.equal(staleReason.conflict, true);
+  assert.equal((await row(reviewed.request_id)).reject_reason, null);
+  pass("Non-admin and stale decisions cannot write a rejection reason");
   const rejected = await action(
     "decideRequest",
-    [reviewed.request_id, reviewed.updated_at, "reject"],
+    [
+      reviewed.request_id,
+      reviewed.updated_at,
+      "reject",
+      "Capacity is unavailable for this workload.",
+    ],
     admin,
   );
   assert.deepEqual(rejected, { ok: true, status: 6 });
   assert.equal(
+    (await row(reviewed.request_id)).reject_reason,
+    "Capacity is unavailable for this workload.",
+  );
+  const originalRejectionTime = (await row(reviewed.request_id)).updated_at;
+  const differentReason = await action(
+    "decideRequest",
+    [
+      reviewed.request_id,
+      originalRejectionTime,
+      "reject",
+      "A different explanation.",
+    ],
+    admin,
+  );
+  assert.equal(differentReason.conflict, true);
+  assert.equal(
+    (await row(reviewed.request_id)).reject_reason,
+    "Capacity is unavailable for this workload.",
+  );
+  assert.equal(
+    (await row(reviewed.request_id)).updated_at,
+    originalRejectionTime,
+  );
+  pass(
+    "Rejection saves its reason atomically and subsequent decisions cannot replace it",
+  );
+  assert.equal(
     (
       await action(
         "decideRequest",
-        [reviewed.request_id, reviewed.updated_at, "reject"],
+        [
+          reviewed.request_id,
+          reviewed.updated_at,
+          "reject",
+          "Capacity is unavailable for this workload.",
+        ],
         admin,
       )
     ).ok,
@@ -524,7 +617,12 @@ try {
     ),
     action(
       "decideRequest",
-      [race.request_id, race.updated_at, "reject"],
+      [
+        race.request_id,
+        race.updated_at,
+        "reject",
+        "Capacity is unavailable for this workload.",
+      ],
       admin,
     ),
   ]);
@@ -543,6 +641,94 @@ try {
   );
   assert.ok(rejectedPage.text.includes("Request rejected."));
   assert.ok(rejectedPage.text.includes("Not applicable"));
+  assert.ok(rejectedPage.text.includes("Reason for rejection"));
+  assert.ok(
+    rejectedPage.text.includes("Capacity is unavailable for this workload."),
+  );
+  const rejectedAdmin = await page(
+    `/admin/requests/${reviewed.request_id}`,
+    admin,
+  );
+  assert.ok(
+    rejectedAdmin.text.includes("Capacity is unavailable for this workload."),
+  );
+  assert.equal((await row(submitted.request_id)).reject_reason, null);
+  const textRequest = await seed(researcher);
+  const plainReason =
+    "Please reduce this workload.\n<script>alert('text only')</script>";
+  assert.equal(
+    (
+      await action(
+        "decideRequest",
+        [
+          textRequest.request_id,
+          textRequest.updated_at,
+          "reject",
+          `  ${plainReason}  `,
+        ],
+        admin,
+      )
+    ).ok,
+    true,
+  );
+  assert.equal((await row(textRequest.request_id)).reject_reason, plainReason);
+  const plainPage = await page(
+    `/requests/${textRequest.request_id}`,
+    researcher,
+  );
+  assert.ok(plainPage.text.includes("&lt;script&gt;"));
+  assert.ok(!plainPage.text.includes("<script>alert('text only')</script>"));
+  const legacyRejection = await seed(researcher, 6);
+  const legacyReasonPage = await page(
+    `/requests/${legacyRejection.request_id}`,
+    researcher,
+  );
+  assert.ok(
+    legacyReasonPage.text.includes("No rejection reason was recorded."),
+  );
+  const bounded = await seed(researcher);
+  assert.equal(
+    (
+      await action(
+        "decideRequest",
+        [bounded.request_id, bounded.updated_at, "reject", "x".repeat(2000)],
+        admin,
+      )
+    ).ok,
+    true,
+  );
+  pass(
+    "Researcher/admin see rejection text; multiline text is escaped and legacy reasons remain honest",
+  );
+  const privateReason = await page(
+    `/requests/${textRequest.request_id}`,
+    other,
+  );
+  unavailable(privateReason);
+  assert.ok(!privateReason.text.includes("Please reduce this workload."));
+  const reasonRace = await seed(researcher);
+  const competingReasons = await Promise.all([
+    action(
+      "decideRequest",
+      [reasonRace.request_id, reasonRace.updated_at, "reject", "Reason A"],
+      admin,
+    ),
+    action(
+      "decideRequest",
+      [reasonRace.request_id, reasonRace.updated_at, "reject", "Reason B"],
+      admin,
+    ),
+  ]);
+  assert.equal(competingReasons.filter((r) => r.ok).length, 1);
+  assert.equal(competingReasons.filter((r) => r.conflict).length, 1);
+  assert.ok(
+    ["Reason A", "Reason B"].includes(
+      (await row(reasonRace.request_id)).reject_reason,
+    ),
+  );
+  pass(
+    "Rejection reasons remain private to authorized viewers and concurrent explanations cannot overwrite each other",
+  );
   const filtered = await page("/?status=submitted", researcher);
   assert.ok(filtered.text.includes(submitted.request_id));
   assert.ok(filtered.text.includes(reviewed.request_id));

@@ -163,3 +163,17 @@ cannot be rated. Saving a different agent response clears both ratings atomicall
 identical save retries, submission, and review decisions preserve existing ratings.
 No table changes are required. This stores current feedback only, not a history
 of ratings or recommendations.
+
+## Rejection reasons
+
+Clicking **Reject request** opens a required text field. Admins must enter a reason
+(up to 2,000 characters) and click **Confirm rejection**, or cancel without saving.
+The server validates the trimmed text and atomically saves it to `reject_reason`
+with rejected status 6. Approval leaves `reject_reason` null.
+
+The recorded reason appears on both admin and researcher request details, with
+line breaks preserved as plain text. Older rejected rows without a reason show
+that no reason was recorded. A repeated rejection is idempotent only when its
+reason matches; retries cannot replace another admin's explanation. Existing
+ownership checks, final decisions, feedback, and timestamp protection still apply.
+The existing nullable text column is used; no table changes are needed.

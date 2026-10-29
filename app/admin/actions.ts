@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { adminContext } from "@/lib/admin";
-import { REVIEWABLE_STATES } from "@/lib/broker";
+import { MAX_REJECTION_REASON_LENGTH, REVIEWABLE_STATES } from "@/lib/broker";
 
 type DecisionResult =
   | { ok: true; status: 5 | 6 }
@@ -12,6 +12,7 @@ export async function decideRequest(
   id: string,
   expectedUpdatedAt: string | null,
   decision: "approve" | "reject",
+  rejectReason?: string,
 ): Promise<DecisionResult> {
   const context = await adminContext();
   if (!context)
@@ -28,11 +29,20 @@ export async function decideRequest(
     (decision !== "approve" && decision !== "reject")
   )
     return { ok: false, error: "Invalid review decision." };
+  const reason = typeof rejectReason === "string" ? rejectReason.trim() : "";
+  if (
+    decision === "reject" &&
+    (!reason || reason.length > MAX_REJECTION_REASON_LENGTH)
+  )
+    return {
+      ok: false,
+      error: `Enter a rejection reason between 1 and ${MAX_REJECTION_REASON_LENGTH} characters.`,
+    };
   const { supabase } = context;
   const target = decision === "approve" ? 5 : 6;
   const { data: row, error } = await supabase
     .from("requests")
-    .select("request_state, updated_at")
+    .select("request_state, updated_at, reject_reason")
     .eq("request_id", id)
     .maybeSingle();
   if (error)
@@ -51,6 +61,13 @@ export async function decideRequest(
   };
   // A retry after a lost response must acknowledge the decision without changing its timestamp.
   if (row.request_state === target) {
+    if (target === 6 && row.reject_reason !== reason)
+      return {
+        ok: false,
+        conflict: true,
+        error:
+          "This request already has a different rejection reason. Refresh to see the recorded decision.",
+      };
     refreshViews();
     return { ok: true, status: target };
   }
@@ -66,7 +83,12 @@ export async function decideRequest(
     };
   let query = supabase
     .from("requests")
-    .update({ request_state: target, updated_at: new Date().toISOString() })
+    // Save the reason and decision together, so rejection is never recorded without its explanation.
+    .update({
+      request_state: target,
+      reject_reason: target === 6 ? reason : null,
+      updated_at: new Date().toISOString(),
+    })
     .eq("request_id", id)
     .eq("request_state", row.request_state!);
   query =
@@ -86,10 +108,14 @@ export async function decideRequest(
     // Another admin may have submitted the identical decision while this request was in flight.
     const { data: latest, error: latestError } = await supabase
       .from("requests")
-      .select("request_state")
+      .select("request_state, reject_reason")
       .eq("request_id", id)
       .maybeSingle();
-    if (latestError || latest?.request_state !== target)
+    if (
+      latestError ||
+      latest?.request_state !== target ||
+      (target === 6 && latest.reject_reason !== reason)
+    )
       return {
         ok: false,
         conflict: true,

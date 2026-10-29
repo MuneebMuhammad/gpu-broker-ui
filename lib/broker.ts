@@ -58,6 +58,7 @@ export const STATUS = {
   6: { label: "Rejected", className: "rejected" },
 } as const;
 // Reviewed is still pending a decision; provisioning is a separate, read-only state.
+export const MAX_REJECTION_REASON_LENGTH = 2000;
 export const REVIEWABLE_STATES = [2, 3] as const;
 export const SUBMITTED_STATES = [2, 3, 4, 5, 6] as const;
 export const SOURCE_LABELS: Record<string, string> = {
