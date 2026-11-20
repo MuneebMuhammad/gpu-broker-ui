@@ -33,38 +33,53 @@ export type Database = {
         Row: {
           admin_reaction: boolean | null;
           agent_result: Json | null;
+          avg_agent_response_time_ms: number | null;
           chat_history: Json | null;
           created_at: string;
           reject_reason: string | null;
           request_id: string;
           request_state: number | null;
           researcher_reaction: boolean | null;
+          total_cost_usd: number | null;
+          total_input_tokens: number | null;
+          total_output_tokens: number | null;
           updated_at: string | null;
           user_id: string | null;
+          user_message_count: number;
         };
         Insert: {
           admin_reaction?: boolean | null;
           agent_result?: Json | null;
+          avg_agent_response_time_ms?: number | null;
           chat_history?: Json | null;
           created_at?: string;
           reject_reason?: string | null;
           request_id?: string;
           request_state?: number | null;
           researcher_reaction?: boolean | null;
+          total_cost_usd?: number | null;
+          total_input_tokens?: number | null;
+          total_output_tokens?: number | null;
           updated_at?: string | null;
           user_id?: string | null;
+          user_message_count?: number;
         };
         Update: {
           admin_reaction?: boolean | null;
           agent_result?: Json | null;
+          avg_agent_response_time_ms?: number | null;
           chat_history?: Json | null;
           created_at?: string;
           reject_reason?: string | null;
           request_id?: string;
           request_state?: number | null;
           researcher_reaction?: boolean | null;
+          total_cost_usd?: number | null;
+          total_input_tokens?: number | null;
+          total_output_tokens?: number | null;
           updated_at?: string | null;
           user_id?: string | null;
+          user_message_count?: number;
         };
         Relationships: [
           {
