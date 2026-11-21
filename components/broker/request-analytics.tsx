@@ -1,3 +1,4 @@
+import { UsageCards } from "./usage-cards";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import type {
@@ -15,6 +16,7 @@ const usd = new Intl.NumberFormat("en-US", {
 });
 
 function usageMetrics(row: AdminMetricsRow | AdminMetricsDashboard["summary"]) {
+  const cost = row.total_cost_usd;
   return [
     {
       label: "Avg. agent response time",
@@ -36,9 +38,10 @@ function usageMetrics(row: AdminMetricsRow | AdminMetricsDashboard["summary"]) {
     },
     {
       label: "Agent cost",
-      value: row.total_cost_usd === null ? null : (
-        <span className="analytics-cost">{usd.format(Number(row.total_cost_usd))}</span>
-      ),
+      value:
+        cost == null ? null : (
+          <span className="analytics-cost">{usd.format(Number(cost))}</span>
+        ),
       covered: row.coverage.cost,
     },
   ];
@@ -84,7 +87,7 @@ export function RequestAnalytics({ data }: { data: AdminMetricsDashboard }) {
           </p>
         </div>
       </div>
-      <dl className="analytics-totals" aria-label="Agent usage totals">
+      <dl className="analytics-totals" aria-label="Agent usage summary">
         <div>
           <dt>GPU requests</dt>
           <dd>{number.format(total_requests)}</dd>
@@ -93,18 +96,17 @@ export function RequestAnalytics({ data }: { data: AdminMetricsDashboard }) {
           <dt>User messages</dt>
           <dd>{number.format(summary.user_message_count)}</dd>
         </div>
-        {metrics.map((metric) => (
-          <div key={metric.label}>
-            <dt>{metric.label}</dt>
-            <dd>
-              <MeasuredValue
-                metric={metric}
-                replies={summary.user_message_count}
-              />
-            </dd>
-          </div>
-        ))}
+        <div>
+          <dt>{metrics[0].label}</dt>
+          <dd>
+            <MeasuredValue
+              metric={metrics[0]}
+              replies={summary.user_message_count}
+            />
+          </dd>
+        </div>
       </dl>
+      <UsageCards summary={summary} />
       <div className="analytics-breakdowns">
         <section aria-labelledby="configs-heading">
           <h2 id="configs-heading">Recommended configurations</h2>
@@ -205,9 +207,14 @@ export function RequestAnalytics({ data }: { data: AdminMetricsDashboard }) {
                   <tr>
                     <th scope="col">Request</th>
                     <th scope="col">User messages</th>
-                    {metrics.map((m) => (
-                      <th key={m.label} scope="col">
-                        {m.label}
+                    {[
+                      "Avg. agent response time",
+                      "Input tokens",
+                      "Output tokens",
+                      "Agent cost",
+                    ].map((label) => (
+                      <th key={label} scope="col">
+                        {label}
                       </th>
                     ))}
                     <th scope="col">Researcher feedback</th>

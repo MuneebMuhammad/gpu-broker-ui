@@ -2635,3 +2635,18 @@
     display: none;
   }
 }
+
+.usage-selector {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  font-weight: 500;
+}
+.usage-selector select {
+  padding: 0.4rem 0.65rem;
+  background: white;
+  border: 1px solid #dfe7d3;
+  border-radius: 6px;
+}

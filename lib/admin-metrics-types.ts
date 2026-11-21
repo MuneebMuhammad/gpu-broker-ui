@@ -28,6 +28,16 @@ export type AdminMetricsDashboard = {
   page_size: number;
   total_requests: number;
   summary: UsageMetrics & {
+    eligible_requests: number;
+    reply_input: number | null;
+    input_replies: number;
+    reply_output: number | null;
+    output_replies: number;
+    reply_cost: number | null;
+    cost_replies: number;
+    avg_input_tokens: number | null;
+    avg_output_tokens: number | null;
+    avg_cost_usd: string | null;
     researcher_reactions: Reactions;
     admin_reactions: Reactions;
   };
