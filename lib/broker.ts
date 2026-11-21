@@ -47,7 +47,27 @@ export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   createdAt: string;
+  metrics?: TurnMetrics;
 };
+
+export type TurnMetrics = {
+  response_time_ms: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: string | null;
+};
+
+export type AgentTurn = {
+  id: string;
+  expectedUpdatedAt: string | null;
+  turnId: string;
+  createdAt: string;
+  message: string;
+  result: AgentResult;
+  metrics: TurnMetrics;
+};
+
+export type SignedTurn = { turn: AgentTurn; receipt: string };
 export type RequestRow = Tables<"requests">;
 export const STATUS = {
   1: { label: "Draft", className: "draft" },
@@ -155,6 +175,67 @@ export function parseHistory(v: unknown): ChatMessage[] {
       typeof m.content === "string" &&
       typeof m.createdAt === "string",
   );
+}
+
+export function isUuid(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value)
+  );
+}
+
+const isTimestamp = (value: unknown): value is string =>
+  typeof value === "string" && Number.isFinite(Date.parse(value));
+
+export function isDraftVersion(value: unknown): value is string | null {
+  return value === null || isTimestamp(value);
+}
+
+export function isTurnMetrics(value: unknown): value is TurnMetrics {
+  const isCount = (n: unknown) =>
+    typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  return (
+    isObject(value) &&
+    isCount(value.response_time_ms) &&
+    (value.input_tokens === null || isCount(value.input_tokens)) &&
+    (value.output_tokens === null || isCount(value.output_tokens)) &&
+    (value.cost_usd === null ||
+      (typeof value.cost_usd === "string" &&
+        /^\d+(?:\.\d{1,7})?$/.test(value.cost_usd)))
+  );
+}
+
+export function isAgentTurn(value: unknown): value is AgentTurn {
+  return (
+    isObject(value) &&
+    isUuid(value.id) &&
+    isUuid(value.turnId) &&
+    isDraftVersion(value.expectedUpdatedAt) &&
+    isTimestamp(value.createdAt) &&
+    typeof value.message === "string" &&
+    value.message.trim().length > 0 &&
+    value.message.length <= 8000 &&
+    Boolean(parseAgentResult(value.result)) &&
+    isTurnMetrics(value.metrics)
+  );
+}
+
+export function turnMessages(turn: AgentTurn): [ChatMessage, ChatMessage] {
+  return [
+    {
+      id: turn.turnId,
+      role: "user",
+      content: turn.message,
+      createdAt: turn.createdAt,
+    },
+    {
+      id: turn.turnId + "-reply",
+      role: "assistant",
+      content: turn.result.message,
+      createdAt: turn.createdAt,
+      metrics: turn.metrics,
+    },
+  ];
 }
 
 export function visibleFields(result: AgentResult): Field[] {

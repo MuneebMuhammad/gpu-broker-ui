@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { AgentResult } from "@/lib/broker";
+import type { AgentTurn } from "@/lib/broker";
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createDataClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/generatedTypes";
@@ -47,7 +47,7 @@ export async function ownedRequest(id: string) {
   return data;
 }
 
-export function resultReceipt(userId: string, result: AgentResult) {
+export function turnReceipt(userId: string, turn: AgentTurn) {
   const key =
     process.env.GPU_BROKER_SIGNING_SECRET ||
     process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -56,16 +56,16 @@ export function resultReceipt(userId: string, result: AgentResult) {
       "A server signing key is required to save verified recommendations.",
     );
   return createHmac("sha256", key)
-    .update(JSON.stringify({ scope: "gpu-researcher-result", userId, result }))
+    .update(JSON.stringify({ scope: "gpu-broker-turn-v1", userId, turn }))
     .digest("base64url");
 }
 export function verifyReceipt(
   userId: string,
-  result: AgentResult,
+  turn: AgentTurn,
   receipt: unknown,
 ) {
   if (typeof receipt !== "string") return false;
-  const expected = Buffer.from(resultReceipt(userId, result));
+  const expected = Buffer.from(turnReceipt(userId, turn));
   const actual = Buffer.from(receipt);
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }

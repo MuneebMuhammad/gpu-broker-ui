@@ -67,6 +67,7 @@ export async function reactToRequest(
   revalidatePath(`/requests/${id}`);
   revalidatePath(`/requests/${id}/review`);
   revalidatePath("/admin");
+  revalidatePath("/admin/analytics");
   revalidatePath(`/admin/requests/${id}`);
   return { ok: true, value };
 }

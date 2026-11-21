@@ -2501,3 +2501,137 @@
 .submission-card .rejection-reason {
   margin-top: 22px;
 }
+
+.analytics-totals,
+.analytics-breakdowns {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+.analytics-totals {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+}
+.analytics-totals > div,
+.analytics-breakdowns > section {
+  padding: 20px;
+  min-width: 0;
+  background: white;
+  border: 1px solid #dfe7d3;
+  border-radius: 10px;
+}
+.analytics-totals dt,
+.analytics-breakdowns p,
+.metric-coverage {
+  font-size: 12px;
+  color: #59645e;
+  line-height: 1.5;
+}
+.analytics-totals dd {
+  container-type: inline-size;
+  margin: 8px 0 0;
+  font-size: clamp(20px, 2vw, 27px);
+  font-weight: 550;
+  color: #294832;
+  overflow-wrap: anywhere;
+}
+.analytics-cost {
+  white-space: nowrap;
+}
+.analytics-totals .analytics-cost {
+  font-size: min(1em, 17cqi);
+}
+.request-analytics dd,
+.request-analytics td {
+  font-variant-numeric: tabular-nums;
+}
+.metric-coverage {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 400;
+}
+.analytics-breakdowns {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+.analytics-breakdowns h2 {
+  font-size: 17px;
+  font-weight: 550;
+}
+.analytics-breakdowns p {
+  margin: 5px 0 16px;
+}
+.analytics-table-wrap {
+  overflow-x: auto;
+}
+.analytics-breakdown-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: start;
+}
+.analytics-breakdown-table :is(th, td) {
+  padding: 10px 6px;
+  border-bottom: 1px solid #edf2e5;
+  text-align: right;
+}
+.analytics-breakdown-table th {
+  font-weight: 500;
+}
+.analytics-breakdown-table th:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.analytics-breakdown-table thead th {
+  color: #59645e;
+  font-size: 11px;
+}
+.analytics-empty {
+  padding: 16px 0;
+  color: #59645e;
+}
+.analytics-requests tbody th,
+.analytics-requests td {
+  padding: 14px;
+  font-size: 12px;
+}
+.analytics-requests thead th {
+  padding: 14px;
+  letter-spacing: normal;
+  font-size: 11px;
+}
+.analytics-requests tbody th {
+  background: transparent;
+  color: #324d39;
+  letter-spacing: normal;
+}
+.analytics-requests tbody th a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.analytics-requests tr > th:first-child {
+  position: sticky;
+  left: 0;
+  border-right: 1px solid #edf2e5;
+}
+.analytics-requests tbody th:first-child {
+  background: white;
+}
+.analytics-requests tbody tr:last-child th {
+  border-bottom: 0;
+}
+@media (max-width: 450px) {
+  .analytics-totals {
+    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .analytics-totals > div {
+    padding: 14px;
+  }
+  .header-inner:has(a[href="/admin/analytics"]) {
+    padding-inline: 12px;
+    gap: 4px;
+  }
+  .header-inner:has(a[href="/admin/analytics"]) .account-name {
+    display: none;
+  }
+}

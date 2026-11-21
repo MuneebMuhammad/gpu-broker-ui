@@ -35,11 +35,15 @@ export type Database = {
           agent_result: Json | null;
           avg_agent_response_time_ms: number | null;
           chat_history: Json | null;
+          cost_turn_count: number;
           created_at: string;
+          input_tokens_turn_count: number;
+          output_tokens_turn_count: number;
           reject_reason: string | null;
           request_id: string;
           request_state: number | null;
           researcher_reaction: boolean | null;
+          response_time_turn_count: number;
           total_cost_usd: number | null;
           total_input_tokens: number | null;
           total_output_tokens: number | null;
@@ -52,11 +56,15 @@ export type Database = {
           agent_result?: Json | null;
           avg_agent_response_time_ms?: number | null;
           chat_history?: Json | null;
+          cost_turn_count?: number;
           created_at?: string;
+          input_tokens_turn_count?: number;
+          output_tokens_turn_count?: number;
           reject_reason?: string | null;
           request_id?: string;
           request_state?: number | null;
           researcher_reaction?: boolean | null;
+          response_time_turn_count?: number;
           total_cost_usd?: number | null;
           total_input_tokens?: number | null;
           total_output_tokens?: number | null;
@@ -69,11 +77,15 @@ export type Database = {
           agent_result?: Json | null;
           avg_agent_response_time_ms?: number | null;
           chat_history?: Json | null;
+          cost_turn_count?: number;
           created_at?: string;
+          input_tokens_turn_count?: number;
+          output_tokens_turn_count?: number;
           reject_reason?: string | null;
           request_id?: string;
           request_state?: number | null;
           researcher_reaction?: boolean | null;
+          response_time_turn_count?: number;
           total_cost_usd?: number | null;
           total_input_tokens?: number | null;
           total_output_tokens?: number | null;
@@ -114,7 +126,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      admin_request_metrics: {
+        Args: { p_page?: number };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;

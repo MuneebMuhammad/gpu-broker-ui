@@ -309,6 +309,59 @@ try {
   const draftDetail = await page(`/admin/requests/${draft.request_id}`, admin);
   unavailable(draftDetail);
   pass("Pending and all filters include submitted requests and exclude drafts");
+  assert.equal((await page("/admin/analytics")).response.status, 307);
+  const deniedAnalytics = await page("/admin/analytics", researcher);
+  unavailable(deniedAnalytics);
+  assert.ok(!deniedAnalytics.text.includes("Usage by request"));
+  assert.ok(!home.text.includes('href="/admin/analytics"'));
+  assert.ok(adminHome.text.includes('href="/admin/analytics"'));
+  const analyticsDraft = await seed(researcher, 1, "2199-01-01T00:00:00Z");
+  const uniqueInstance = `qa-${analyticsDraft.request_id}`;
+  checked(
+    await db
+      .from("requests")
+      .update({
+        agent_result: {
+          ...result,
+          gpu_configuration: {
+            ...result.gpu_configuration,
+            instance: uniqueInstance,
+          },
+        },
+        researcher_reaction: false,
+      })
+      .eq("request_id", analyticsDraft.request_id),
+  );
+  const analytics = await page("/admin/analytics", admin);
+  assert.equal(analytics.response.status, 200);
+  for (const label of [
+    "Usage by request",
+    "Avg. agent response time",
+    "Input tokens",
+    "Output tokens",
+    "Agent cost",
+    "Researcher feedback",
+    "Admin feedback",
+    "Recommended configurations",
+    "Unavailable",
+    uniqueInstance,
+    `title="${analyticsDraft.request_id}"`,
+  ])
+    assert.ok(
+      analytics.text.includes(label),
+      `Missing analytics value: ${label}`,
+    );
+  assert.ok(
+    !analytics.text.includes(
+      `href="/admin/requests/${analyticsDraft.request_id}"`,
+    ),
+  );
+  assert.ok(!analytics.text.includes("QA researcher: fine-tune this model."));
+  assert.ok(!analytics.text.includes(result.message));
+  assert.ok(!analytics.text.includes(researcher.user.email));
+  pass(
+    "Admin analytics shows all-request telemetry while keeping draft content private",
+  );
   const detail = await page(`/admin/requests/${submitted.request_id}`, admin);
   assert.equal(detail.response.status, 200);
   for (const text of [
@@ -1008,69 +1061,77 @@ try {
     ).ok,
     true,
   );
-  function receipt(result) {
-    return createHmac(
+  function signedTurn(expectedUpdatedAt, recommendation, metrics) {
+    const turn = {
+      id: draftFeedback.request_id,
+      expectedUpdatedAt,
+      turnId: randomUUID(),
+      createdAt: new Date().toISOString(),
+      message: "Update this recommendation.",
+      result: recommendation,
+      metrics,
+    };
+    const receipt = createHmac(
       "sha256",
       process.env.GPU_BROKER_SIGNING_SECRET ||
         process.env.SUPABASE_SERVICE_ROLE_KEY,
     )
       .update(
         JSON.stringify({
-          scope: "gpu-researcher-result",
+          scope: "gpu-broker-turn-v1",
           userId: researcher.user.id,
-          result,
+          turn,
         }),
       )
       .digest("base64url");
+    return { turn, receipt };
   }
-  const exactRetry = await action(
-    "saveDraft",
-    [
-      {
-        id: draftFeedback.request_id,
-        expectedUpdatedAt: draftFeedback.updated_at,
-        history: draftFeedback.chat_history,
-        result,
-        receipt: receipt(result),
-      },
-    ],
-    researcher,
-  );
+  const first = signedTurn(draftFeedback.updated_at, result, {
+    response_time_ms: 11,
+    input_tokens: 50,
+    output_tokens: 2,
+    cost_usd: "0.0001200",
+  });
+  const firstSave = await action("saveDraft", [first], researcher);
+  assert.equal(firstSave.ok, true);
+  assert.equal(firstSave.row.researcher_reaction, true);
+  assert.equal(firstSave.row.user_message_count, 2); // Includes one legacy user message.
+  assert.equal(firstSave.row.response_time_turn_count, 1);
+  const exactRetry = await action("saveDraft", [first], researcher);
   assert.equal(exactRetry.ok, true);
-  assert.equal(exactRetry.row.researcher_reaction, true);
+  assert.equal(exactRetry.row.updated_at, firstSave.row.updated_at);
+  assert.equal(exactRetry.row.user_message_count, 2);
+  const tampered = {
+    ...first,
+    turn: { ...first.turn, message: "A different message" },
+  };
+  assert.equal((await action("saveDraft", [tampered], researcher)).ok, false);
+  const staleTurn = signedTurn(
+    draftFeedback.updated_at,
+    result,
+    first.turn.metrics,
+  );
+  assert.equal(
+    (await action("saveDraft", [staleTurn], researcher)).conflict,
+    true,
+  );
   const nextResult = {
     ...result,
     message: "QA updated response: use the new configuration.",
   };
-  const nextHistory = [
-    ...draftFeedback.chat_history,
-    {
-      id: randomUUID(),
-      role: "user",
-      content: "Update this recommendation.",
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: randomUUID(),
-      role: "assistant",
-      content: nextResult.message,
-      createdAt: new Date().toISOString(),
-    },
-  ];
-  const replacement = await action(
-    "saveDraft",
-    [
-      {
-        id: draftFeedback.request_id,
-        expectedUpdatedAt: draftFeedback.updated_at,
-        history: nextHistory,
-        result: nextResult,
-        receipt: receipt(nextResult),
-      },
-    ],
-    researcher,
-  );
+  const next = signedTurn(firstSave.row.updated_at, nextResult, {
+    response_time_ms: 16,
+    input_tokens: 51,
+    output_tokens: 3,
+    cost_usd: "0.0001301",
+  });
+  const replacement = await action("saveDraft", [next], researcher);
   assert.equal(replacement.ok, true);
+  assert.equal(replacement.row.user_message_count, 3);
+  assert.equal(replacement.row.avg_agent_response_time_ms, 13.5);
+  assert.equal(replacement.row.total_input_tokens, 101);
+  assert.equal(replacement.row.total_output_tokens, 5);
+  assert.equal(replacement.row.total_cost_usd, 0.0002501);
   assert.equal(replacement.row.researcher_reaction, null);
   assert.equal(replacement.row.admin_reaction, null);
   assert.equal(
@@ -1141,6 +1202,52 @@ try {
   pass(
     "Admin pagination separates 20-row pages without losing submitted requests",
   );
+  const dashboard = async (pageNumber) =>
+    checked(
+      await admin.client.rpc("admin_request_metrics", { p_page: pageNumber }),
+    );
+  const metricsPageOne = await dashboard(1);
+  const metricsPageTwo = await dashboard(2);
+  assert.equal(metricsPageOne.requests.length, 20);
+  assert.ok(metricsPageTwo.requests.length > 0);
+  assert.deepEqual(metricsPageOne.summary, metricsPageTwo.summary);
+  assert.deepEqual(
+    metricsPageOne.configurations,
+    metricsPageTwo.configurations,
+  );
+  assert.equal(
+    metricsPageOne.configurations.find((c) => c.instance === uniqueInstance)
+      ?.count,
+    1,
+  );
+  const revisedInstance = uniqueInstance + "-revised";
+  checked(
+    await db
+      .from("requests")
+      .update({
+        agent_result: {
+          ...result,
+          gpu_configuration: {
+            ...result.gpu_configuration,
+            instance: revisedInstance,
+          },
+        },
+      })
+      .eq("request_id", analyticsDraft.request_id),
+  );
+  const revisedRanks = (await dashboard(2)).configurations;
+  assert.ok(!revisedRanks.some((c) => c.instance === uniqueInstance));
+  assert.equal(
+    revisedRanks.find((c) => c.instance === revisedInstance)?.count,
+    1,
+  );
+  assert.equal(
+    (await researcher.client.rpc("admin_request_metrics")).error?.code,
+    "42501",
+  );
+  pass(
+    "Analytics totals span pages, the latest configuration replaces its former rank, and direct reads require an admin",
+  );
   checked(
     await db
       .from("users")
@@ -1158,6 +1265,11 @@ try {
     false,
   );
   unavailable(await page("/admin", admin));
+  unavailable(await page("/admin/analytics", admin));
+  assert.equal(
+    (await admin.client.rpc("admin_request_metrics")).error?.code,
+    "42501",
+  );
   assert.equal(
     (await page("/auth/continue", admin)).response.headers.get("location"),
     "/",

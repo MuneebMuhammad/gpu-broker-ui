@@ -54,6 +54,7 @@ export async function decideRequest(
     return { ok: false, error: "Submitted request not found." };
   const refreshViews = () => {
     revalidatePath("/admin");
+    revalidatePath("/admin/analytics");
     revalidatePath(`/admin/requests/${id}`);
     revalidatePath("/");
     revalidatePath(`/requests/${id}`);

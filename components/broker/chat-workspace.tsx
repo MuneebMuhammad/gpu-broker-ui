@@ -16,10 +16,13 @@ import { saveDraft } from "@/app/actions";
 import {
   parseAgentResult,
   parseHistory,
+  isAgentTurn,
+  turnMessages,
   shortId,
   type AgentResult,
   type ChatMessage,
   type RequestRow,
+  type SignedTurn,
 } from "@/lib/broker";
 import { Stepper, WorkloadSummary } from "./summary";
 
@@ -51,11 +54,7 @@ export function ChatWorkspace({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
-  const pendingSave = useRef<{
-    history: ChatMessage[];
-    result: AgentResult;
-    receipt: string;
-  } | null>(null);
+  const pendingSave = useRef<SignedTurn | null>(null);
   const lock = useRef(false);
   const bottom = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -63,22 +62,12 @@ export function ChatWorkspace({
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [history.length, busy, failedMessage]);
 
-  async function persist(
-    messages: ChatMessage[],
-    response: AgentResult,
-    receipt: string,
-  ) {
+  async function persist(signed: SignedTurn) {
     setSaving(true);
     setSaveError(null);
-    pendingSave.current = { history: messages, result: response, receipt };
+    pendingSave.current = signed;
     try {
-      const saved = await saveDraft({
-        id,
-        expectedUpdatedAt: version,
-        history: messages,
-        result: response,
-        receipt,
-      });
+      const saved = await saveDraft(signed);
       if (!saved.ok) {
         setSaveError(saved.error);
         setConflict(Boolean(saved.conflict));
@@ -120,41 +109,22 @@ export function ChatWorkspace({
       const response = await fetch("/api/gpu/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, state: result?.state ?? null }),
+        body: JSON.stringify({ id, expectedUpdatedAt: version, message }),
         signal: AbortSignal.timeout(110_000),
       });
       const body = await response.json();
-      if (!response.ok)
+      if (!response.ok) {
+        if (response.status === 409) setConflict(true);
         throw new Error(
           body.error || "The agent could not respond. Please retry.",
         );
-      const next = parseAgentResult(body);
-      if (!next)
+      }
+      if (!isAgentTurn(body?.turn) || typeof body.receipt !== "string")
         throw new Error("An incomplete response was received. Please retry.");
-      const time = new Date().toISOString();
-      const messages: ChatMessage[] = [
-        ...history,
-        {
-          id: crypto.randomUUID(),
-          role: "user",
-          content: message,
-          createdAt: time,
-        },
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: next.message,
-          createdAt: time,
-        },
-      ];
-      setHistory(messages);
-      setResult(next);
+      setHistory([...history, ...turnMessages(body.turn)]);
+      setResult(body.turn.result);
       setBusy(false);
-      await persist(
-        messages,
-        next,
-        response.headers.get("X-Result-Receipt") || "",
-      );
+      await persist(body);
     } catch (error) {
       setFailedMessage(message);
       setError(
@@ -340,8 +310,7 @@ export function ChatWorkspace({
                   disabled={saving}
                   onClick={() => {
                     const p = pendingSave.current;
-                    if (p && !saving)
-                      void persist(p.history, p.result, p.receipt);
+                    if (p && !saving) void persist(p);
                   }}
                 >
                   Retry save

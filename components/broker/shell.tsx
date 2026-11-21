@@ -5,10 +5,10 @@ import {
   Cpu,
   HelpCircle,
   LayoutGrid,
-  ShieldCheck,
   Mail,
 } from "lucide-react";
 import { LogoutButton } from "@/components/logout-button";
+import { AdminNav } from "./admin-nav";
 
 export function BrokerMark({ small = false }: { small?: boolean }) {
   return (
@@ -49,15 +49,7 @@ export function Shell({
           >
             <LayoutGrid size={16} /> Workspace
           </Link>
-          {isAdmin && (
-            <Link
-              className={`nav-link ${admin ? "active" : ""}`}
-              href="/admin"
-              aria-current={admin ? "page" : undefined}
-            >
-              <ShieldCheck size={16} /> Admin review
-            </Link>
-          )}
+          {isAdmin && <AdminNav inAdmin={admin} />}
           <div className="header-right">
             <span className="researcher-tag">
               {admin ? "Admin workspace" : "Researcher workspace"}

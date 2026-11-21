@@ -32,7 +32,7 @@ so the app uses the service-role key **on the server only**, after independently
 verifying the session. Researcher request reads/updates are restricted to that
 verified user ID; inserts set the owner on the server. Admin reads and decisions
 require an independent database admin-flag check. No service key is sent to the
-browser. Existing database policies and generated types are not changed.
+browser.
 
 If you later allow researcher-session CRUD through RLS and omit the service key,
 set a strong random `GPU_BROKER_SIGNING_SECRET` instead. A server signing key is
@@ -51,9 +51,9 @@ The workload summary labels user inputs, model defaults, workflow defaults, and
 estimated architecture. Inference hides training-only fields and states that
 runtime is not estimated. Allocation duration is intentionally omitted.
 
-The browser calls authenticated `POST /api/gpu/chat`, which forwards only
-`message` and the previous `state` to `${NEXT_PUBLIC_FLASK_URL}/api/gpu/chat`.
-This keeps the existing Flask contract and avoids browser CORS configuration.
+The browser calls authenticated `POST /api/gpu/chat` with the request ID, draft
+version and message. The server loads the owner's saved agent state, calls
+`${NEXT_PUBLIC_FLASK_URL}/api/gpu/chat`, and returns the signed turn.
 The handler uses a 100-second upstream timeout and never automatically resends a
 chat message. Session failures, upstream errors, and invalid responses are shown
 with retry controls.
@@ -61,15 +61,16 @@ with retry controls.
 ## Persistence and status
 
 The app uses the existing `requests.chat_history` and `requests.agent_result`
-JSON columns. Chat history contains `{ id, role, content, createdAt }` messages;
-the agent-result column contains the complete latest Flask response, including
-the resumable state. Both are saved together after each successful agent turn.
+JSON columns. Chat history contains `{ id, role, content, createdAt }` messages.
+New assistant messages also carry their measured latency, token counts and
+calculated USD cost in `metrics`. The agent-result column holds the latest
+recommendation and resumable state. Both are saved together after each successful agent turn.
 The draft ID remains stable during retries. A failed save can be retried without
 calling the agent again. Optimistic `updated_at` checks reject stale writes.
 
-Server-issued result receipts prevent client-modified recommendation snapshots
-from being written through privileged server actions. The receipt is bound to
-the verified user; it is not a Supabase credential and is not stored in the row.
+Each server-issued receipt binds the verified user, request, base version, turn
+ID, timestamp, user message, agent result and measurements. The save action
+appends that signed message pair to the database's copy of the conversation.
 
 Existing request statuses are used exactly as configured:
 
@@ -112,14 +113,32 @@ content is under Suspense and is not shared through server-side user-data caches
 Admins sign in through the same login page and are directed to `/admin`.
 Create their Supabase Auth account first, then manually insert a `public.users`
 row with `user_id` equal to that account's Auth UUID and `is_admin = true`.
-Email is optional. Researchers do not need rows in `public.users`; signup is
-unchanged and no profiles, migrations, or triggers are created by this app.
+Email is optional. Researchers can sign up without a row in `public.users`.
 
 `/admin` lists submitted requests with pending/all/approved/rejected filters,
 20-row pagination, and full request-ID lookup. `/admin/requests/[id]` shows the
 complete saved conversation, workload values and provenance, recommendation,
 agent explanation, and estimation assumptions. Researchers without profile
-emails are identified by their user ID. Drafts are excluded from admin access.
+emails are identified by their user ID. The review queue and review details
+only expose submitted conversations.
+
+### Request analytics
+
+Open **Analytics** in the admin navigation to see usage for drafts and
+submitted requests. The dashboard includes overall totals, a paginated request
+table with both ratings, and the number of requests currently recommending each
+instance, GPU model and GPU count. Draft rows expose their ID, status, feedback
+and metrics. Only submitted rows link to review details. Refresh for current data.
+
+Apply the request analytics migration in `supabase/migrations` before deploying
+the updated Flask service and UI. It backfills saved user-message counts and
+updates the five request metrics in the same database write as each new chat turn.
+Historical messages have no timing or provider usage data. The dashboard shows
+the number of measured replies for partial totals and averages.
+
+Agent cost uses the model's published USD token rates at the time of the chat,
+including cache reads and writes. It measures saved agent replies. GPU rental
+estimates remain part of workload sizing.
 
 Each admin page and action verifies the session and reads the current database
 flag; missing profiles, false flags, and lookup failures never grant access.

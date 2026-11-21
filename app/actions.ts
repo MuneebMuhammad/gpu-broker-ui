@@ -4,26 +4,20 @@ import { revalidatePath } from "next/cache";
 import { researcherContext, verifyReceipt } from "@/lib/requests";
 import {
   SUBMITTED_STATES,
+  isAgentTurn,
   parseAgentResult,
-  parseHistory,
   sameSnapshot,
-  type ChatMessage,
-  type AgentResult,
+  turnMessages,
+  type SignedTurn,
   type RequestRow,
 } from "@/lib/broker";
 import type { Json } from "@/lib/supabase/generatedTypes";
 
-type SaveInput = {
-  id: string;
-  expectedUpdatedAt: string | null;
-  history: ChatMessage[];
-  result: AgentResult;
-  receipt: string;
-};
 type ActionResult =
   | { ok: true; row: RequestRow }
   | { ok: false; error: string; conflict?: boolean };
-export async function saveDraft(input: SaveInput): Promise<ActionResult> {
+
+export async function saveDraft(input: SignedTurn): Promise<ActionResult> {
   const context = await researcherContext();
   if (!context)
     return {
@@ -33,118 +27,100 @@ export async function saveDraft(input: SaveInput): Promise<ActionResult> {
   const { supabase, user } = context;
   if (
     !input ||
-    typeof input !== "object" ||
-    !Array.isArray(input.history) ||
-    typeof input.id !== "string"
+    !isAgentTurn(input.turn) ||
+    !verifyReceipt(user.id, input.turn, input.receipt)
   )
-    return { ok: false, error: "Invalid draft." };
-  const result = parseAgentResult(input.result);
-  const history = parseHistory(input.history);
-  if (
-    !/^[\da-f-]{36}$/i.test(input.id) ||
-    !result ||
-    !history.length ||
-    history.length !== input.history.length ||
-    history.at(-1)?.role !== "assistant" ||
-    history.at(-1)?.content !== result.message ||
-    JSON.stringify(input).length > 2_000_000
-  )
-    return { ok: false, error: "The draft contains invalid data." };
-  if (!verifyReceipt(user.id, result, input.receipt))
     return {
       ok: false,
       error:
-        "The recommendation could not be verified. Please resend your message.",
+        "The agent turn could not be verified. Please resend your message.",
     };
-  const { data: current, error: loadError } = await supabase
-    .from("requests")
-    .select("*")
-    .eq("request_id", input.id)
-    .eq("user_id", user.id)
-    .maybeSingle();
-  if (loadError)
-    return {
-      ok: false,
-      error:
-        "Could not read your draft. Check your connection or request access.",
-    };
-  if (current && current.request_state !== 1)
-    return {
-      ok: false,
-      conflict: true,
-      error:
-        "This request has already been submitted. Reload to see its status.",
-    };
-  // A retry after a lost network response must not create a duplicate or rerun the agent.
-  if (
-    current &&
-    sameSnapshot(current.chat_history, history) &&
-    sameSnapshot(current.agent_result, result)
-  )
-    return { ok: true, row: current };
-  if (current && current.updated_at !== input.expectedUpdatedAt)
-    return {
-      ok: false,
-      conflict: true,
-      error:
-        "This draft changed in another tab. Reload before editing it again.",
-    };
-  const payload = {
-    chat_history: history as unknown as Json,
-    agent_result: result as unknown as Json,
-    updated_at: new Date().toISOString(),
-  };
-  if (!current) {
-    const { data, error } = await supabase
+
+  const turn = input.turn;
+  const messages = turnMessages(turn);
+  const loadDraft = () =>
+    supabase
       .from("requests")
-      .insert({
-        ...payload,
-        request_id: input.id,
-        user_id: user.id,
-        request_state: 1,
-        researcher_reaction: null,
-        admin_reaction: null,
-      })
-      .select()
-      .single();
-    if (!error) revalidatePath("/");
-    return error
-      ? {
-          ok: false,
-          error:
-            "Your draft could not be saved. Check your connection or request access, then retry saving.",
-        }
-      : { ok: true, row: data };
+      .select("*")
+      .eq("request_id", turn.id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+  const alreadySaved = (row: RequestRow | null) =>
+    row &&
+    row.request_state === 1 &&
+    Array.isArray(row.chat_history) &&
+    sameSnapshot(row.chat_history.slice(-2), messages) &&
+    sameSnapshot(row.agent_result, turn.result);
+  const conflict = {
+    ok: false,
+    conflict: true,
+    error: "This draft changed. Reload to get the latest version.",
+  } as const;
+  const saveFailure = {
+    ok: false,
+    error:
+      "Your draft could not be saved. Retry saving without resending your message.",
+  } as const;
+  const { data: current, error: loadError } = await loadDraft();
+  if (loadError) return saveFailure;
+  if (current && alreadySaved(current)) return { ok: true, row: current };
+  if (
+    (current && current.request_state !== 1) ||
+    (current?.updated_at ?? null) !== turn.expectedUpdatedAt
+  )
+    return conflict;
+  if (current?.chat_history != null && !Array.isArray(current.chat_history))
+    return { ok: false, error: "The saved conversation could not be read." };
+
+  const payload = {
+    chat_history: [...(current?.chat_history ?? []), ...messages] as Json,
+    agent_result: turn.result as unknown as Json,
+    updated_at: new Date(
+      Math.max(
+        Date.now(),
+        current?.updated_at ? Date.parse(current.updated_at) + 1 : 0,
+      ),
+    ).toISOString(),
+  };
+  // The database derives all metrics from this same history within the write.
+  let write;
+  if (!current) {
+    write = supabase.from("requests").insert({
+      ...payload,
+      request_id: turn.id,
+      user_id: user.id,
+      request_state: 1,
+      researcher_reaction: null,
+      admin_reaction: null,
+    });
+  } else {
+    const resetFeedback = !sameSnapshot(current.agent_result, turn.result)
+      ? { researcher_reaction: null, admin_reaction: null }
+      : {};
+    const update = supabase
+      .from("requests")
+      .update({ ...payload, ...resetFeedback })
+      .eq("request_id", turn.id)
+      .eq("user_id", user.id)
+      .eq("request_state", 1);
+    write =
+      current.updated_at === null
+        ? update.is("updated_at", null)
+        : update.eq("updated_at", current.updated_at);
   }
-  // A rating of the old agent response must not become feedback on the next one.
-  const feedbackReset = !sameSnapshot(current.agent_result, result)
-    ? { researcher_reaction: null, admin_reaction: null }
-    : {};
-  let query = supabase
-    .from("requests")
-    .update({ ...payload, ...feedbackReset })
-    .eq("request_id", input.id)
-    .eq("user_id", user.id)
-    .eq("request_state", 1);
-  query =
-    current.updated_at === null
-      ? query.is("updated_at", null)
-      : query.eq("updated_at", current.updated_at);
-  const { data, error } = await query.select().maybeSingle();
-  if (error)
-    return {
-      ok: false,
-      error:
-        "Your draft could not be saved. Retry saving without resending your message.",
-    };
-  if (data) revalidatePath("/");
-  return data
-    ? { ok: true, row: data }
-    : {
-        ok: false,
-        conflict: true,
-        error: "This draft changed. Reload to get the latest version.",
-      };
+  const { data, error } = await write.select().maybeSingle();
+  if (error && error.code !== "23505") return saveFailure;
+  if (!data) {
+    // Two simultaneous attempts may have committed the exact same signed turn.
+    const { data: latest, error: retryError } = await loadDraft();
+    if (retryError) return saveFailure;
+    return latest && alreadySaved(latest)
+      ? { ok: true, row: latest }
+      : conflict;
+  }
+  revalidatePath("/");
+  revalidatePath("/admin/analytics");
+  return { ok: true, row: data };
 }
 
 export async function confirmRequest(
@@ -207,5 +183,6 @@ export async function confirmRequest(
   revalidatePath("/");
   revalidatePath(`/requests/${id}`);
   revalidatePath("/admin");
+  revalidatePath("/admin/analytics");
   return { ok: true, row: data };
 }
