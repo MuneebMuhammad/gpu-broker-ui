@@ -27,7 +27,7 @@ import {
 import { Stepper, WorkloadSummary } from "./summary";
 
 const OPENING =
-  "Tell me about the model and workload you have in mind. I’ll help you find a GPU configuration that fits.";
+  "GPU Broker supports large language models (LLMs) only. Tell me which LLM you have in mind and how you plan to use it, and I’ll help you choose a GPU setup.";
 
 export function ChatWorkspace({
   initial = null,
