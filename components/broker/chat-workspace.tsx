@@ -62,6 +62,12 @@ export function ChatWorkspace({
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [history.length, busy, failedMessage]);
 
+  // Only the visible workspace should update the URL when its draft is saved.
+  useEffect(() => {
+    if (!initial && savedRow && window.location.pathname === "/requests/new")
+      window.history.replaceState(null, "", `/requests/${id}`);
+  }, [id, initial, savedRow]);
+
   async function persist(signed: SignedTurn) {
     setSaving(true);
     setSaveError(null);
@@ -77,9 +83,6 @@ export function ChatWorkspace({
       setSavedRow(saved.row);
       setSaved(true);
       pendingSave.current = null;
-      // Keep this mounted conversation while giving refresh/bookmark a resumable URL.
-      if (window.location.pathname === "/requests/new")
-        window.history.replaceState(null, "", `/requests/${id}`);
     } catch {
       setSaveError(
         "Connection interrupted. Retry saving; your agent response is still here.",
